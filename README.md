@@ -1,0 +1,60 @@
+# VISA 设备映射工具
+
+把一台网络仪器“映射”到另一台机器上：客户端连中转机，中转机把数据原样转给仪器。适用于客户端和仪器不在同一网段的场景。
+
+中转只做 TCP 字节转发，不解析协议内容，两端使用同一种协议（不做协议转换）。
+
+| 协议 | 中转机监听端口 | 说明 |
+| --- | --- | --- |
+| VXI-11 | 111 和两个随机端口 | 中转机提供 portmap，客户端用 `TCPIP::<中转机>::inst0::INSTR` 连接 |
+| HiSLIP | 4880（可改） | `TCPIP::<中转机>::hislip0::INSTR` |
+| SOCKET | 5025（可改） | `TCPIP::<中转机>::5025::SOCKET` |
+
+## 安装与运行
+
+需要 Python 3.10 或更高版本，以及构建界面用的 Node.js（20.19+ 或 22.12+）和 pnpm。
+
+```bash
+pip install -r requirements.txt
+
+cd view
+pnpm install
+pnpm build
+cd ..
+
+python app.py
+```
+
+Linux 上 pywebview 还需要 GTK 或 Qt 后端，例如 `pip install "pywebview[qt]"`。
+
+在界面里填“映射设备”（中转机地址）和“目标设备”（仪器地址），勾选协议后启动。上次的输入保存在当前用户的配置目录（Linux 为 `~/.config/visa-mapping-tool/settings.json`）。
+
+开发界面时，可以在 `view/` 里运行 `pnpm dev`，再用 `VIEW_URL=http://localhost:5173 python app.py` 启动。开发者工具默认打开，设置 `VIEW_DEBUG=0` 可关闭。
+
+打包成可执行文件：`pip install pyinstaller cairosvg pillow` 后运行 `python scripts/build_pyinstaller.py`。
+
+## 端口权限
+
+VXI-11 要用 111 端口。Linux 上非 root 用户绑不了它：请用有权限的方式运行，或者让系统的 `rpcbind` 处于运行状态（程序会改为向它注册）。两者都没有时，请取消勾选 VXI-11，否则启动会失败。
+
+## 安全
+
+- 映射地址只要不是 `127.x.x.x` 或 `localhost`，就会监听**所有网卡**。
+- **没有任何认证和加密**，能连到中转机的人就能控制仪器。请只在可信网络中使用，或用防火墙限制来源。
+- 内置 portmap 只接受本机的注册和注销请求，查询对所有来源开放。
+
+## 已知限制
+
+- VXI-11 的 abort 经中转不可用：仪器返回的是它自己的 abort 端口号，客户端会去连中转机的同号端口。
+- VXI-11 的 SRQ 由仪器直接连回客户端，两者网络不通时收不到。
+- 一端关闭连接后，另一端最多有 5 秒传完剩余数据，之后强制断开。
+
+## 测试
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+## 来源与许可
+
+MIT 许可，见 [LICENSE](LICENSE)。本项目从 [cq1c/python-vxi11-server](https://github.com/cq1c/python-vxi11-server)（[coburnw/python-vxi11-server](https://github.com/coburnw/python-vxi11-server) 的 fork）中独立出来。图标为 Google Material Symbols 的 automation（Apache-2.0）。

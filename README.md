@@ -55,6 +55,18 @@ VXI-11 要用 111 端口。Linux 上非 root 用户绑不了它：请用有权�
 python -m unittest discover -s tests -t .
 ```
 
-## 来源与许可
+## 来源与引用
 
-MIT 许可，见 [LICENSE](LICENSE)。本项目从 [cq1c/python-vxi11-server](https://github.com/cq1c/python-vxi11-server)（[coburnw/python-vxi11-server](https://github.com/coburnw/python-vxi11-server) 的 fork）中独立出来。图标为 Google Material Symbols 的 automation（Apache-2.0）。
+本项目提取自 [cq1c/python-vxi11-server](https://github.com/cq1c/python-vxi11-server)，后者 fork 自 [coburnw/python-vxi11-server](https://github.com/coburnw/python-vxi11-server)。
+
+引用的第三方内容：
+
+- RPC 实现（`relay/rpc.py`），来自 python-vxi11-server，源自 Python 的 RPC 示例
+- 4 个 VXI-11 协议常量（`relay/vxi11_const.py`），来自 [python-vxi11](https://github.com/python-ivi/python-vxi11)
+- 应用图标，来自 Google Material Symbols
+
+版权声明、改动说明和依赖许可见 [NOTICE.md](NOTICE.md)。
+
+## 许可
+
+本项目以 MIT 许可发布，见 [LICENSE](LICENSE)；引用的第三方内容按各自的许可。

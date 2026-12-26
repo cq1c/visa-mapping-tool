@@ -3,7 +3,8 @@
 When the source and target speak the same protocol, the relay does not need
 to decode anything: each accepted client connection is paired one-to-one
 with a TCP connection to the upstream target, and two pump threads shuttle
-bytes both ways until either end closes.
+bytes both ways. When one end closes, the close is forwarded to the other end;
+a peer that does not follow within ``LINGER_TIMEOUT`` is disconnected.
 
 Vendor-extension bytes are preserved verbatim.
 
@@ -18,6 +19,7 @@ from __future__ import annotations
 import socket
 import socketserver
 import threading
+import time
 from typing import Callable, Optional
 
 from . import rpc as vxi11_rpc
@@ -35,39 +37,59 @@ from .portmap import PortMapServer
 
 PUMP_BUF = 65536
 CONNECT_TIMEOUT = 10.0
+# 一个方向结束后，另一个方向最多还有这么久传完剩余数据
+LINGER_TIMEOUT = 5.0
 
 
-def _shutdown_quiet(sock: socket.socket) -> None:
+def _shutdown_quiet(sock: socket.socket, how: int = socket.SHUT_RDWR) -> None:
     try:
-        sock.shutdown(socket.SHUT_RDWR)
+        sock.shutdown(how)
     except OSError:
         pass
+
+
+def _close_quiet(sock: socket.socket) -> None:
+    # 两步都要：Linux 靠 shutdown 唤醒阻塞中的 recv，Windows 靠 close
+    _shutdown_quiet(sock)
     try:
         sock.close()
     except OSError:
         pass
 
 
-def _pump(src: socket.socket, dst: socket.socket) -> None:
+def _pump(src: socket.socket, dst: socket.socket, finished: threading.Event) -> None:
     try:
         while True:
             chunk = src.recv(PUMP_BUF)
             if not chunk:
+                # src 正常关闭：把 FIN 传给 dst，反方向的数据还能继续传
+                _shutdown_quiet(dst, socket.SHUT_WR)
                 break
             dst.sendall(chunk)
     except OSError:
-        pass
+        # 连接异常：两端都断开
+        _shutdown_quiet(src)
+        _shutdown_quiet(dst)
+    finally:
+        finished.set()
 
 
 def _bridge(client_sock: socket.socket, target_sock: socket.socket) -> None:
-    up = threading.Thread(target=_pump, args=(client_sock, target_sock), daemon=True)
-    down = threading.Thread(target=_pump, args=(target_sock, client_sock), daemon=True)
-    up.start()
-    down.start()
-    up.join()
-    down.join()
-    _shutdown_quiet(client_sock)
-    _shutdown_quiet(target_sock)
+    finished = threading.Event()
+    pumps = [
+        threading.Thread(target=_pump, args=(src, dst, finished), daemon=True)
+        for src, dst in ((client_sock, target_sock), (target_sock, client_sock))
+    ]
+    for pump in pumps:
+        pump.start()
+    finished.wait()
+    deadline = time.monotonic() + LINGER_TIMEOUT
+    for pump in pumps:
+        pump.join(max(0.0, deadline - time.monotonic()))
+    _close_quiet(client_sock)
+    _close_quiet(target_sock)
+    for pump in pumps:
+        pump.join(timeout=2)
 
 
 class _TcpPassthrough:
@@ -91,6 +113,23 @@ class _TcpPassthrough:
         self._server: Optional[socketserver.ThreadingTCPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._bound_port: Optional[int] = None
+        # 进行中会话的套接字，stop() 时要一并断开
+        self._lock = threading.Lock()
+        self._live: set[socket.socket] = set()
+        self._stopping = False
+
+    def _track(self, sock: socket.socket) -> bool:
+        """登记会话套接字；如果正在停止，直接关掉并返回 False。"""
+        with self._lock:
+            if not self._stopping:
+                self._live.add(sock)
+                return True
+        _close_quiet(sock)
+        return False
+
+    def _untrack(self, *socks: socket.socket) -> None:
+        with self._lock:
+            self._live.difference_update(socks)
 
     @property
     def bound_port(self) -> int:
@@ -102,10 +141,21 @@ class _TcpPassthrough:
         if self._server is not None:
             return
 
+        self._stopping = False
         outer = self
 
         class _Handler(socketserver.BaseRequestHandler):
             def handle(self):  # noqa: D401 — framework hook
+                client_sock = self.request
+                client_sock.settimeout(None)
+                if not outer._track(client_sock):
+                    return
+                try:
+                    self._relay(client_sock)
+                finally:
+                    outer._untrack(client_sock)
+
+            def _relay(self, client_sock):
                 try:
                     target_port = outer._target_port_provider()
                 except Exception as exc:
@@ -124,16 +174,18 @@ class _TcpPassthrough:
                         f'{outer._target_host}:{target_port} 连接失败: {exc}',
                     )
                     return
+                if not outer._track(target_sock):
+                    return
 
-                self.request.settimeout(None)
                 outer._log(
                     'INFO',
                     f'{outer.label} 直转: {self.client_address} ⇄ '
                     f'{outer._target_host}:{target_port}',
                 )
                 try:
-                    _bridge(self.request, target_sock)
+                    _bridge(client_sock, target_sock)
                 finally:
+                    outer._untrack(target_sock)
                     outer._log('INFO', f'{outer.label} 直转: 会话结束 {self.client_address}')
 
         class _Server(socketserver.ThreadingTCPServer):
@@ -150,6 +202,13 @@ class _TcpPassthrough:
         self._thread.start()
 
     def stop(self) -> None:
+        with self._lock:
+            self._stopping = True
+            live = list(self._live)
+            self._live.clear()
+        for sock in live:
+            _close_quiet(sock)
+
         srv = self._server
         self._server = None
         if srv is not None:
@@ -275,6 +334,13 @@ class Vxi11PassthroughSource:
         return port
 
     def start(self) -> None:
+        try:
+            self._start()
+        except Exception:
+            self.stop()
+            raise
+
+    def _start(self) -> None:
         portmap_host = self._listen_host or '0.0.0.0'
         self._portmap = PortMapServer(host=portmap_host)
         try:

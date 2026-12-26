@@ -6,10 +6,12 @@ channels without the host OS having to provide ``rpcbind`` / ``portmap`` —
 particularly useful on Windows.
 
 Only the procedures required by VXI-11 traffic are implemented:
-NULL, SET, UNSET, GETPORT, DUMP.
+NULL, SET, UNSET, GETPORT, DUMP. SET and UNSET are accepted from loopback
+addresses only, so remote hosts cannot change or remove the mappings.
 """
 
 import asyncio
+import ipaddress
 import logging
 import socket
 import struct
@@ -19,6 +21,13 @@ from typing import Dict, Tuple
 from . import rpc
 
 logger = logging.getLogger(__name__)
+
+
+def _is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class PortMapServer:
@@ -126,10 +135,12 @@ class PortMapServer:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         self._writers.add(writer)
+        peer = writer.get_extra_info('peername')
+        from_local = bool(peer) and _is_loopback(peer[0])
         try:
             while True:
                 record = await self._recv_record(reader)
-                reply = self._handle_call(record)
+                reply = self._handle_call(record, from_local)
                 if reply is not None:
                     await self._send_record(writer, reply)
         except (asyncio.IncompleteReadError, ConnectionError, EOFError):
@@ -162,7 +173,7 @@ class PortMapServer:
 
     # ---- RPC protocol ------------------------------------------------
 
-    def _handle_call(self, data: bytes):
+    def _handle_call(self, data: bytes, from_local: bool):
         unpacker = rpc.PortMapperUnpacker(data)
         packer = rpc.PortMapperPacker()
         try:
@@ -203,6 +214,11 @@ class PortMapServer:
 
             if proc == rpc.PMAPPROC_NULL:
                 packer.pack_uint(rpc.SUCCESS)
+            elif proc in (rpc.PMAPPROC_SET, rpc.PMAPPROC_UNSET) and not from_local:
+                # 和 rpcbind 一样，只有本机能改端口表：回 FALSE，映射保持不变
+                logger.warning('portmap: rejected remote SET/UNSET')
+                packer.pack_uint(rpc.SUCCESS)
+                packer.pack_uint(0)
             elif proc == rpc.PMAPPROC_SET:
                 mapping = unpacker.unpack_mapping()
                 p, v, prot, port = mapping
@@ -255,6 +271,6 @@ class _UdpProtocol(asyncio.DatagramProtocol):
         self.transport = transport
 
     def datagram_received(self, data: bytes, addr) -> None:
-        reply = self.server._handle_call(data)
+        reply = self.server._handle_call(data, _is_loopback(addr[0]))
         if reply is not None and self.transport is not None:
             self.transport.sendto(reply, addr)

@@ -19,10 +19,8 @@ listening locally and forwarding to the same protocol on the target.
 import json
 import logging
 import os
-import pickle
 import socket
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -31,7 +29,7 @@ import webview
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from relay import AddressInfo, Transport, make_passthrough_source
+from relay import AddressInfo, Transport, make_passthrough_source, settings
 from relay.base import HISLIP_DEFAULT_PORT, SOCKET_DEFAULT_PORT
 
 
@@ -121,20 +119,6 @@ _LOG_PRIORITY = {
     'ERROR': 40,
 }
 _DEFAULT_LOG_LEVEL = 'INFO'
-
-# A fixed subdir under the OS temp dir. tempfile.gettempdir() returns a
-# stable location across launches (/tmp on Linux, %TEMP% on Windows), so
-# data saved here survives restarts. Intentionally NOT sys._MEIPASS,
-# which is a fresh per-launch pyinstaller scratch dir.
-_STATE_DIR_NAME = 'visa-mapping-tool'
-_STATE_FILE_NAME = 'last_inputs.pkl'
-
-
-def _state_file_path() -> Path:
-    base = Path(tempfile.gettempdir()) / _STATE_DIR_NAME
-    base.mkdir(parents=True, exist_ok=True)
-    return base / _STATE_FILE_NAME
-
 
 def _validate_port(label: str, value) -> int:
     try:
@@ -236,31 +220,20 @@ class JsApi:
     def attach_window(self, window: 'webview.Window') -> None:
         self._window = window
 
-    # ---- pickle persistence ------------------------------------------
+    # ---- persistence -------------------------------------------------
 
     def _load_persisted(self) -> dict:
-        try:
-            with _state_file_path().open('rb') as f:
-                data = pickle.load(f)
-        except (FileNotFoundError, EOFError, pickle.UnpicklingError, OSError):
-            return {}
-        if not isinstance(data, dict):
-            return {}
+        data = settings.load()
         level = data.get('log_level')
         if isinstance(level, str) and level.upper() in _LOG_PRIORITY:
             self._log_level = level.upper()
         return data
 
     def _save_persisted(self) -> None:
-        data = {
+        settings.save({
             'config': self._persisted.get('config'),
             'log_level': self._log_level,
-        }
-        try:
-            with _state_file_path().open('wb') as f:
-                pickle.dump(data, f)
-        except OSError:
-            pass
+        })
 
     # ---- log push -----------------------------------------------------
 

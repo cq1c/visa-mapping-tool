@@ -29,8 +29,8 @@ import webview
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from relay import AddressInfo, Transport, make_passthrough_source, settings
-from relay.base import HISLIP_DEFAULT_PORT, SOCKET_DEFAULT_PORT
+from visa_mapping import AddressInfo, Transport, make_passthrough_source, settings
+from visa_mapping.base import HISLIP_DEFAULT_PORT, SOCKET_DEFAULT_PORT
 
 
 def default_view_url() -> str:

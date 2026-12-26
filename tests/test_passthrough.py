@@ -3,8 +3,7 @@ import time
 import unittest
 from unittest import mock
 
-from relay import passthrough
-from relay.base import AddressInfo, Transport
+from visa_mapping import passthrough
 
 
 def wait_until(predicate, timeout=3.0):
@@ -70,8 +69,7 @@ class SessionTest(unittest.TestCase):
 
 class Vxi11StartFailureTest(unittest.TestCase):
     def test_no_listener_left_behind(self):
-        info = AddressInfo(raw='', transport=Transport.VXI11, host='127.0.0.1')
-        source = passthrough.Vxi11PassthroughSource(info, '127.0.0.1')
+        source = passthrough.Vxi11PassthroughSource('127.0.0.1', '192.0.2.1')
         started = []
         real_start = passthrough._TcpPassthrough.start
 
@@ -85,7 +83,7 @@ class Vxi11StartFailureTest(unittest.TestCase):
         refused = mock.patch.object(passthrough.vxi11_rpc, 'TCPPortMapperClient',
                                     side_effect=ConnectionRefusedError())
         with denied, refused, mock.patch.object(passthrough._TcpPassthrough, 'start', record_start):
-            with self.assertRaises(ConnectionRefusedError):
+            with self.assertRaisesRegex(OSError, 'VXI-11 要用本机的 111 端口'):
                 source.start()
         self.assertEqual(len(started), 1)
         self.assertIsNone(started[0]._server)

@@ -82,6 +82,11 @@ class PortMapServer:
             asyncio.set_event_loop(self._loop)
             self._loop.run_until_complete(self._setup())
         except BaseException as exc:
+            # TCP 绑上了、UDP 没绑上时，要把 TCP 那个放掉
+            if self._loop is not None:
+                self._loop.run_until_complete(self._shutdown())
+                self._loop.close()
+                self._loop = None
             self._error = exc
             self._ready.set()
             return
@@ -115,9 +120,8 @@ class PortMapServer:
         self._tcp_server = None
         if tcp_server is not None:
             tcp_server.close()
-            await tcp_server.wait_closed()
-        # Force-close active connections; wait_closed() would otherwise hang
-        # until every client peer closes its socket.
+        # Force-close active connections first; wait_closed() (Python 3.12.1+)
+        # would otherwise hang until every client peer closes its socket.
         for w in list(self._writers):
             try:
                 w.transport.abort()
@@ -128,6 +132,8 @@ class PortMapServer:
             self._udp_transport.close()
             self._udp_transport = None
             await asyncio.sleep(0)
+        if tcp_server is not None:
+            await tcp_server.wait_closed()
 
     # ---- transport handlers ------------------------------------------
 

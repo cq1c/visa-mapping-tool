@@ -10,10 +10,10 @@
 
 | 本仓库文件 | 来源 | 版权与许可 | 改动 |
 | --- | --- | --- | --- |
-| `relay/rpc.py` | python-vxi11-server 的 `vxi11_server/rpc.py`，源自 Python 的 RPC 示例 `Demo/rpc/rpc.py` | 原文件头称原始文件未见作者和许可声明；文件头原样保留 | 相对 coburnw 版本增加了 TCP 连接超时 |
-| `relay/vxi11_const.py` | [python-vxi11](https://github.com/python-ivi/python-vxi11) 的 `vxi11.py`（经 python-vxi11-server 引入） | Copyright (c) 2012-2017 Alex Forencich and Michael Walle，MIT（全文见文件头） | 只取 4 个常量 |
+| `visa_mapping/rpc.py` | python-vxi11-server 的 `vxi11_server/rpc.py`，源自 Python 的 RPC 示例 `Demo/rpc/rpc.py` | 原文件头称原始文件未见作者和许可声明；文件头原样保留 | 相对 coburnw 版本增加了 TCP 连接超时 |
+| `visa_mapping/vxi11_const.py` | [python-vxi11](https://github.com/python-ivi/python-vxi11) 的 `vxi11.py`（经 python-vxi11-server 引入） | Copyright (c) 2012-2017 Alex Forencich and Michael Walle，MIT（全文见文件头） | 只取 4 个常量 |
 
-`app.py`、`relay/` 中的其余文件、`view/`、`scripts/` 和 `tests/` 不来自 coburnw 的上游仓库，是在上述 fork 和本仓库中编写的。`view/` 的工程配置由 [create-vue](https://github.com/vuejs/create-vue) 脚手架生成。
+`app.py`、`visa_mapping/` 中的其余文件、`view/`、`scripts/` 和 `tests/` 不来自 coburnw 的上游仓库，是在上述 fork 和本仓库中编写的。`view/` 的工程配置由 [create-vue](https://github.com/vuejs/create-vue) 脚手架生成。
 
 ## 引用的资源
 

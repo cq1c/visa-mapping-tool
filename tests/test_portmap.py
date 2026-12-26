@@ -1,7 +1,7 @@
 import unittest
 
-from relay import rpc
-from relay.portmap import PortMapServer
+from visa_mapping import rpc
+from visa_mapping.portmap import PortMapServer
 
 PROG, VERS = 0x0607AF, 1
 KEY = (PROG, VERS, rpc.IPPROTO_TCP)

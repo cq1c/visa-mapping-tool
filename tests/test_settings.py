@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from relay import settings
+from visa_mapping import settings
 
 
 class SettingsTest(unittest.TestCase):

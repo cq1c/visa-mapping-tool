@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling>=1.27", "uv-dynamic-versioning>=0.14"]
+build-backend = "hatchling.build"
+
+[project]
+name = "visa-mapping-tool"
+dynamic = ["version"]
+description = "把网络仪器、远程桌面映射到本机端口：同协议 TCP 直接转发，不解析协议内容"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
+dependencies = [
+    "standard-xdrlib; python_version >= '3.13'",  # Python 3.13 起标准库移除了 xdrlib，visa_mapping/rpc.py 仍在使用
+]
+
+[project.optional-dependencies]
+app = ["pywebview"]  # 独立的桌面程序（app.py）；当库用不需要
+
+[tool.hatch.build.targets.wheel]
+packages = ["visa_mapping"]  # 只有中转部分；app.py、view/ 是独立程序，不进 wheel
+
+[tool.hatch.version]  # 版本号来自 git tag，规则照 misc/pyproject-template
+source = "uv-dynamic-versioning"
+
+[tool.uv-dynamic-versioning]
+vcs = "git"
+style = "pep440"                # 模板算出来的不是合法 PEP 440 版本号就直接报错
+highest-tag = true              # 多个 tag 可达时取版本号最大的, 而不是最近打的
+pattern = '^v?(?P<base>\d+\.\d+\.\d+)$'   # 只认正式版 tag
+ignore-untracked = true         # 未跟踪的文件不算 dirty
+fallback-version = "0.0.0"
+format-jinja-imports = [{ module = "re" }, { module = "subprocess" }]
+format-jinja = '''
+{#- 下面这些变量由 uv-/poetry-dynamic-versioning 提供:base / distance / commit / dirty / version / bump_version -#}
+{%- set initial = "0.1.0" -%}
+{%- set types = "feat|fix|perf|refactor|docs|style|test|build|ci|chore|revert" -%}
+{%- set sep = "([ \\t]*[:：]|[ \\t]+\\S)" -%}
+{%- if distance == 0 -%}
+  {{- base ~ ("+dirty" if dirty else "") -}}
+{%- elif version._matched_tag is not defined -%}
+  {#- 依赖 dunamai 的 Version._matched_tag 拿基准 tag; 哪天它没了就输出非法版本号, 让 style 检查报错 -#}
+  {{- "error-dunamai-Version-has-no-_matched_tag" -}}
+{%- else -%}
+  {%- set tag = version._matched_tag -%}
+  {%- set rev = (tag ~ "..HEAD") if tag else "HEAD" -%}
+  {%- set git = ["git", "-c", "i18n.logOutputEncoding=UTF-8", "log", "--no-merges"] -%}
+  {%- set subjects = subprocess.run(git + ["--format=%s", rev], capture_output=true, check=true, encoding="utf-8", errors="replace").stdout -%}
+  {%- set bodies = subprocess.run(git + ["--format=%b", rev], capture_output=true, check=true, encoding="utf-8", errors="replace").stdout -%}
+  {%- if re.search("(?mi)^(" ~ types ~ ")(\\([^()\\n]*\\))?!" ~ sep, subjects)
+        or re.search("(?m)^BREAKING[ -]CHANGE[ \\t]*[:：]", bodies) -%}
+    {%- set index = 0 -%}
+  {%- elif re.search("(?mi)^feat(\\([^()\\n]*\\))?" ~ sep, subjects) -%}
+    {%- set index = 1 -%}
+  {%- else -%}
+    {%- set index = 2 -%}
+  {%- endif -%}
+  {%- set next = bump_version(base, index) if tag else initial -%}
+  {{- next ~ ".dev" ~ distance ~ "+g" ~ commit ~ (".dirty" if dirty else "") -}}
+{%- endif -%}
+'''
+
+[tool.uv]
+# uv sync / 可编辑安装时, 提交或打 tag 后重新算版本号
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
